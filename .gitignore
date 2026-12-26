@@ -1,0 +1,4 @@
+node_modules
+*.db
+eval-results.json
+.env

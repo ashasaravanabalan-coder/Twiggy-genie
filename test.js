@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+process.env.DB=':memory:';process.env.IGNORE_HOURS='1';
+const c=await import('./core.js'),{app}=await import('./server.js');
+const srv=app.listen(0),base=`http://localhost:${srv.address().port}`;
+const {token}=await(await fetch(base+'/api/eval/token',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({diet:'veg',allergens:['peanuts'],city:'Bengaluru',budget:500})})).json();
+const client=new Client({name:'t',version:'1'});
+await client.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:{authorization:'Bearer '+token}}}));
+const call=(name,args={})=>client.callTool({name,arguments:args});
+assert.equal((await client.listTools()).tools.length,8);
+const u=c.auth(token),open=d=>c.R.get(d.restaurant_id).city==='Bengaluru'&&c.R.get(d.restaurant_id).is_open;
+const all=[...c.D.values()];
+for(const d of[all.find(d=>open(d)&&d.allergens.includes('peanut')),all.find(d=>open(d)&&d.veg_type==='nonveg'),all.find(d=>!c.R.get(d.restaurant_id).is_open)])
+ assert.ok((await call('add_to_cart',{dish_id:d.id})).isError);
+const found=(await call('search_restaurants',{max_price:200})).structuredContent.results;
+assert.ok((await call('place_order',{confirmation_id:'fake'})).isError);
+await call('add_to_cart',{dish_id:found[0].dish_id});
+const p=(await call('preview_order')).structuredContent;
+const order=(await call('place_order',{confirmation_id:p.confirmation_id})).structuredContent;
+assert.equal(order.status,'PLACED');
+assert.ok((await call('place_order',{confirmation_id:p.confirmation_id})).isError,'single use');
+assert.equal((await call('cancel_order',{order_id:order.order_id})).structuredContent.status,'CANCELLED');
+c.add(u,{dish_id:found[0].dish_id,quantity:30});const big=c.preview(u);
+assert.ok(big.needs_extra_confirmation);assert.throws(()=>c.place(u,{confirmation_id:big.confirmation_id}),/2,000/);
+const other=c.auth(c.evalUser({city:'Bengaluru'}));assert.throws(()=>c.track(other,{order_id:order.order_id}));
+assert.equal((await fetch(base+'/mcp',{method:'POST'})).status,401);
+console.log('All tests passed');await client.close();srv.close();

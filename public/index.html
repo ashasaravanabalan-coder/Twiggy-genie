@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Genie</title>
+<style>:root{color-scheme:light dark}body{font:15px system-ui;max-width:900px;margin:auto;padding:12px}main{display:flex;gap:16px;flex-wrap:wrap}section{flex:2;min-width:280px}aside{flex:1;min-width:220px}pre{white-space:pre-wrap;font:inherit}small{display:block;opacity:.6}input,select,button{font:inherit;padding:6px;margin:2px}</style>
+<h2>Genie</h2>
+<form id="a"><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password (8+)" required>
+<select name="city"><option>Bengaluru<option>Mumbai<option>Delhi<option>Hyderabad<option>Pune<option>Chennai</select>
+<select name="diet"><option>veg<option>nonveg<option>jain<option>eggetarian</select>
+<input name="allergens" placeholder="Allergens, comma separated"><input name="address" placeholder="Address"><input name="budget" type="number" value="500">
+<button value="signup">Sign up</button><button value="login">Log in</button></form>
+<main hidden><section><div id="log"></div><form id="f"><input id="m" placeholder="What would you like?" required><button>Send</button></form></section><aside><h3>Cart</h3><pre id="cart">Empty</pre></aside></main>
+<script>
+let token;const $=s=>document.querySelector(s),main=$('main');
+const line=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;$('#log').append(e);e.scrollIntoView()};
+const H=()=>({'content-type':'application/json',authorization:'Bearer '+token});
+async function cart(){const c=await(await fetch('/api/cart',{headers:H()})).json();$('#cart').textContent=c.items.length?c.items.map(i=>`${i.quantity} × ${i.name} ₹${i.price*i.quantity}`).join('\n')+'\nTotal ₹'+c.total:'Empty'}
+$('#a').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));b.allergens=b.allergens.split(',').filter(x=>x.trim());
+const r=await(await fetch('/api/'+e.submitter.value,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)})).json();
+if(!r.token)return alert(r.error);token=r.token;$('#a').hidden=true;main.hidden=false;cart()};
+$('#f').onsubmit=async e=>{e.preventDefault();const message=$('#m').value;$('#m').value='';line('pre','You: '+message);
+const res=await fetch('/api/chat',{method:'POST',headers:H(),body:JSON.stringify({message})}),rd=res.body.pipeThrough(new TextDecoderStream()).getReader();let buf='';
+for(;;){const{value,done}=await rd.read();if(done)break;buf+=value;const parts=buf.split('\n\n');buf=parts.pop();
+for(const p of parts){const[, ev,d]=p.match(/event: (.*)\ndata: (.*)/),x=JSON.parse(d);
+if(ev==='tool')line('small','→ '+x.name+' '+JSON.stringify(x.args));if(ev==='reply')line('pre','Genie: '+x);if(ev==='result')cart()}}};
+</script>
